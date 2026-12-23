@@ -369,7 +369,7 @@ async function agenda(url, res) {
   const rows = await pool.query(`SELECT e.id, e.title, e.public_description, e.logo_url, e.location, e.starts_at, e.ends_at, e.is_private,
     r.id resource_id, r.name resource_name, r.location resource_location, r.logo_url resource_logo_url
     FROM calendar_events e JOIN resources r ON r.id=e.resource_id
-    WHERE e.is_cancelled=0 AND e.starts_at < ? AND e.ends_at > ?${resourceSql} ORDER BY e.starts_at`, [params[1], params[0], ...params.slice(2)]);
+    WHERE e.resource_id=? AND e.is_private=0 AND e.is_cancelled=0 AND e.starts_at < ? AND e.ends_at > ?${resourceSql} ORDER BY e.starts_at`, [eventCalendarResourceId, params[1], params[0], ...params.slice(2)]);
   json(res, 200, { events: rows.map(row => ({ ...row, title: row.is_private ? 'Bezet' : row.title, public_description: row.is_private ? null : row.public_description, starts_at: isoDate(row.starts_at), ends_at: isoDate(row.ends_at) })) });
 }
 
@@ -379,8 +379,8 @@ const icsDate = value => new Date(value).toISOString().replace(/[-:]/g, '').repl
 async function eventCalendar(res) {
   const rows = await pool.query(`SELECT e.id,e.title,e.public_description,e.location,e.starts_at,e.ends_at,r.name resource_name,r.location resource_location
     FROM calendar_events e JOIN resources r ON r.id=e.resource_id
-    WHERE e.is_cancelled=0 AND e.is_private=0 AND e.ends_at>=NOW(3) AND e.starts_at<DATE_ADD(NOW(3),INTERVAL 18 MONTH)
-    ORDER BY e.starts_at`);
+    WHERE e.resource_id=? AND e.is_cancelled=0 AND e.is_private=0 AND e.ends_at>=NOW(3) AND e.starts_at<DATE_ADD(NOW(3),INTERVAL 18 MONTH)
+    ORDER BY e.starts_at`, [eventCalendarResourceId]);
   const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Sint Jut//Dorpsagenda//NL','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:Sint Jut dorpsagenda','X-WR-TIMEZONE:Europe/Amsterdam'];
   for (const event of rows) lines.push('BEGIN:VEVENT',`UID:${event.id}@sintjut.frl`,`DTSTAMP:${icsDate(new Date())}`,`DTSTART:${icsDate(event.starts_at)}`,`DTEND:${icsDate(event.ends_at)}`,`SUMMARY:${icsEscape(event.title)}`,`LOCATION:${icsEscape(event.location || event.resource_location || event.resource_name)}`,`DESCRIPTION:${icsEscape(event.public_description)}`,'END:VEVENT');
   lines.push('END:VCALENDAR');

@@ -14,7 +14,7 @@ const periods = [
   <p class="note" id="agenda-range">Activiteiten laden…</p>
   <div class="events" id="agenda-events" aria-live="polite"><div class="agenda-loading">Agenda wordt opgehaald…</div></div>
   <p id="agenda-empty" hidden>Er staan in deze periode nog geen openbare activiteiten.</p>
-  <p class="agenda-calendar-link"><a href="/evenementenkalender/">Bekijk de volledige evenementenkalender →</a></p>
+  <p class="agenda-calendar-link"><a href="/evenementenkalender/">Hele Dorpsagenda</a><a href="/evenementenkalender/#aanmelden">Activiteit aanmelden</a></p>
 </section>
 
 <slot/>
@@ -22,8 +22,8 @@ const periods = [
 <section id="ruimtes" class="rooms live-rooms">
   <div class="room-intro">
     <div class="eyebrow">PLEK VOOR JOUW PLANNEN</div>
-    <h2>Bekijk wanneer<br/>er ruimte is.</h2>
-    <p>Kies een datum en dagdeel. Een beheerder beoordeelt je aanvraag; na goedkeuring verschijnt de reservering definitief in de agenda.</p>
+    <h2>Ruimte inplannen</h2>
+    <p>Kies een datum en dagdeel. Een beheerder beoordeelt je aanvraag. Wil je de activiteit ook in de Dorpsagenda? <a href="/evenementenkalender/#aanmelden">Meld de activiteit apart aan</a>.</p>
     <span class="demo">Live beschikbaarheid · aanvraag zonder account</span>
   </div>
   <div class="room-table">
@@ -52,8 +52,8 @@ const periods = [
       <label>Telefoonnummer<input name="organizer_phone" type="tel" maxlength="40" autocomplete="tel"/></label>
       <label>Aantal personen<input name="attendee_count" type="number" min="1" max="2000" inputmode="numeric"/></label>
       <label class="wide">Toelichting<textarea name="description" maxlength="4000" rows="4" placeholder="Vertel de beheerder wat je wilt organiseren en wat je nodig hebt."></textarea></label>
-      <label class="wide checkbox"><input name="publish_details" type="checkbox"/> Toon na goedkeuring een openbare omschrijving in de agenda</label>
-      <label class="wide public-description" hidden>Openbare omschrijving<textarea name="public_description" maxlength="2000" rows="3" placeholder="Deze tekst mag iedereen op de website zien."></textarea></label>
+
+
     </div>
     <div id="turnstile-area" class="turnstile-area" hidden><div id="turnstile-widget"></div></div>
     <p class="privacy-note">Je contactgegevens zijn alleen zichtbaar voor de beheerders en worden niet in de openbare agenda getoond.</p>
@@ -175,14 +175,14 @@ const periods = [
     (form.elements.namedItem('starts_at') as HTMLInputElement).value = start.toISOString();
     (form.elements.namedItem('ends_at') as HTMLInputElement).value = end.toISOString();
     $('#reservation-summary').textContent = `${resource.name} · ${new Intl.DateTimeFormat('nl-NL', { dateStyle: 'full' }).format(start)} · ${label.toLowerCase()}`;
-    $('#reservation-result').textContent = ''; $('.public-description').hidden = true; dialog.showModal();
+    $('#reservation-result').textContent = ''; dialog.showModal();
     loadTurnstile().catch(error => { $('#reservation-result').textContent = error instanceof Error ? error.message : 'Botbescherming kon niet worden geladen.'; });
   }
 
-  form.addEventListener('change', event => { if ((event.target as HTMLInputElement).name === 'publish_details') $('.public-description').hidden = !(event.target as HTMLInputElement).checked; });
+
   form.addEventListener('submit', async event => {
     event.preventDefault(); const submit = form.querySelector<HTMLButtonElement>('.dialog-submit')!; submit.disabled = true; submit.textContent = 'Versturen…';
-    const data = Object.fromEntries(new FormData(form)); data.publish_details = (form.elements.namedItem('publish_details') as HTMLInputElement).checked;
+    const data = Object.fromEntries(new FormData(form));
     data.turnstile_token = turnstileWidget === null ? '' : (window as any).turnstile?.getResponse(turnstileWidget) || '';
     if (turnstileEnabled && !data.turnstile_token) { $('#reservation-result').textContent = 'Rond eerst de botcontrole af.'; submit.disabled = false; submit.textContent = 'Aanvraag versturen →'; return; }
     try {

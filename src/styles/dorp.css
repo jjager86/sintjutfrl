@@ -1,6 +1,34 @@
 body,body.admin-body{--ink:#083839;--green:#e7efbd;--orange:#ad471b;--cream:#f6f8f3;background:white;color:var(--ink)}
 body h1,body h2,.front-grid h2,.admin-body .admin-title h1{font-family:Georgia,serif;letter-spacing:-.03em}
 body h2{font-size:clamp(1.7rem,3vw,2.65rem)}
+body .front-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;padding-top:30px}
+.front-grid #agenda,.front-grid .shortcuts{grid-column:1/-1}
+.front-grid .shortcuts{margin:0;padding:20px 0;border-block:1px solid var(--line)}
+.front-grid #agenda::before,.front-grid #agenda::after{display:none}
+.front-grid #agenda h2{font-size:clamp(2rem,4vw,3rem);margin-bottom:12px}
+#agenda .agenda-controls button{width:44px;height:44px}
+#agenda .events{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:0 32px}
+#agenda .agenda-calendar-link{display:flex;flex-wrap:wrap;gap:6px 24px;margin:16px 0 0}
+#agenda .agenda-calendar-link a{display:inline-flex;align-items:center;min-height:44px;font-size:1rem}
+#agenda .agenda-calendar-link a:first-child{background:var(--ink);color:white;padding:0 18px;border-radius:6px;text-decoration:none}
+.jut-guide{padding:clamp(28px,5vw,68px) 1.6%;color:var(--ink)}
+.jut-guide .guide-top{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}
+.jut-guide h2{margin:0}
+#guide-search{width:min(100%,360px);min-width:0;background:#f6f8f3;border:1px solid #becdc6;border-radius:8px;padding:14px;color:inherit;font-size:16px}
+#guide-status:not(:empty){margin-top:16px}
+.jut-guide-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,275px),1fr));gap:34px;margin-top:30px}
+.jut-guide article{border-top:3px solid #788d33}
+.jut-guide article:nth-child(2){border-color:var(--orange)}
+.jut-guide article:last-child{border-color:var(--ink)}
+.jut-guide h3{margin:18px 0 8px;font: bold 1.45rem Georgia,serif}
+.jut-guide-list a:not([hidden]){display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 12px;padding:14px 4px;border-bottom:1px solid #dfe7df;font-weight:650}
+.jut-guide-list b{grid-column:1;font-size:.9rem;font-weight:400;color:#506866}
+.jut-guide-list i{grid-column:2;grid-row:1/3;font:1.6rem Georgia,serif}
+.jut-guide-list a:is(:hover,:focus-visible){background:var(--cream);text-decoration:underline}
+@media(max-width:850px){
+ body .front-grid{grid-template-columns:minmax(0,1fr);gap:24px}
+ .jut-guide-grid{grid-template-columns:1fr}
+}
 .sr{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
 body .mast,body main:not(.admin-main){max-width:1460px;margin:auto;padding:0 4vw}
 body .mast{display:flex;align-items:center;padding-block:22px;gap:3vw}
