@@ -1,0 +1,29 @@
+<section id="dorpsnieuws" hidden>
+  <h2>Dorpsnieuws</h2>
+  <div></div>
+</section>
+<style is:global>
+  #dorpsnieuws{max-width:900px;margin:0 auto 48px;overflow-wrap:anywhere}
+  #dorpsnieuws article{padding:22px 0;border-top:1px solid #afbeb6}
+  #dorpsnieuws time{font-size:14px;color:#49615a}
+  #dorpsnieuws p{white-space:pre-wrap;max-width:72ch;color:var(--ink)}
+</style>
+<script>
+  const news=document.querySelector<HTMLElement>('#dorpsnieuws')!;
+  async function loadNews(){
+    const response=await fetch('/api/v1/posts',{cache:'no-store'});
+    if(!response.ok)return;
+    const {posts}=await response.json();
+    for(const post of posts){
+      const article=document.createElement('article');
+      const date=document.createElement('time'),title=document.createElement('h3'),copy=document.createElement('p');
+      date.dateTime=post.reviewed;
+      date.textContent=new Date(post.reviewed).toLocaleDateString('nl-NL',{dateStyle:'long',timeZone:'Europe/Amsterdam'});
+      title.textContent=post.title;copy.textContent=post.content;
+      article.append(date,title,copy);
+      news.querySelector('div')!.append(article);
+    }
+    news.hidden=!posts.length;
+  }
+  loadNews().catch(()=>{news.hidden=true});
+</script>

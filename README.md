@@ -34,7 +34,11 @@ De volume `agenda_data` bevat de MariaDB-data en moet persistent blijven. Alleen
 
 ## Agenda beheren
 
-De mobielvriendelijke beheerpagina staat op `/admin/`, op staging dus op `https://sintjutfrl.staging.ef-it.nl/admin/`. Stel in Coolify eerst `ADMIN_TOKEN` in op een willekeurige installatiesleutel van minimaal 32 tekens en deploy de stack opnieuw. Bij het eerste bezoek gebruik je deze sleutel één keer om het eerste hoofdbeheeraccount met gebruikersnaam en wachtwoord aan te maken. Zodra een account bestaat, kan de installatiestap niet opnieuw worden uitgevoerd.
+Stel MFA_KEY in op een eigen geheim van ten minste 32 willekeurige tekens en bewaar een veilige back-up. Bij eerste aanmelding met e-mailadres en wachtwoord laat je het codeveld leeg. Koppel de getoonde sleutel in een authenticator-app (tijdgebonden, 6 cijfers, 30 seconden). Meld je vervolgens aan met de code. Oude sessies vervallen. Bestaande gebruikersnamen moeten vóór omschakeling een uniek e-mailadres zijn.
+
+Geef auteurs het recht **Berichten schrijven**. Alleen een andere hoofdbeheerder kan publiceren of afwijzen. Voor berichten van de hoofdbeheerder zelf is dus een tweede hoofdbeheerder nodig.
+
+De mobielvriendelijke beheerpagina staat op `/admin/`, op staging dus op `https://sintjutfrl.staging.ef-it.nl/admin/`. Stel in Coolify eerst `ADMIN_TOKEN` in op een willekeurige installatiesleutel van minimaal 32 tekens en deploy de stack opnieuw. Bij het eerste bezoek gebruik je deze sleutel één keer om het eerste hoofdbeheeraccount met e-mailadres en wachtwoord aan te maken. Zodra een account bestaat, kan de installatiestap niet opnieuw worden uitgevoerd.
 
 Een hoofdbeheerder kan meerdere gebruikers aanmaken en per dorpsruimte afzonderlijk rechten geven voor bekijken, toevoegen, wijzigen en verwijderen. Gewone beheerders zien uitsluitend de toegewezen ruimtes. Inlogsessies worden alleen in `sessionStorage` van de browser bewaard en verlopen na twaalf uur. Afspraken uit Microsoft 365 blijven in Outlook beheerd. Goedgekeurde reserveringen blijven via de bestaande Telegram- en reserveringsstroom lopen. Alle beveiligde admin-API-routes staan onder `/api/v1/admin/` en vereisen een geldige persoonlijke sessie.
 

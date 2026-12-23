@@ -1,3 +1,4 @@
+import {setupKey,verify} from './mfa.js';
 import http from 'node:http';
 import { createCipheriv, createDecipheriv, randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -22,7 +23,7 @@ async function body(req) {
 }
 
 function limited(req) {
-  const ip = clean(req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress, 80);
+  const ip = clean(req.headers['x-forwarded-for']?.split(',').at(-1) || req.socket.remoteAddress, 80);
   const now = Date.now(); const current = rate.get(ip) || [];
   const recent = current.filter(t => t > now - 3600000); recent.push(now); rate.set(ip, recent);
   if (rate.size > 10000) rate.delete(rate.keys().next().value);
@@ -30,7 +31,7 @@ function limited(req) {
 }
 
 function adminLimited(req) {
-  const ip = clean(req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress, 80);
+  const ip = clean(req.headers['x-forwarded-for']?.split(',').at(-1) || req.socket.remoteAddress, 80);
   const now = Date.now(); const recent = (adminRate.get(ip) || []).filter(t => t > now - 900000); recent.push(now); adminRate.set(ip, recent);
   if (adminRate.size > 10000) adminRate.delete(adminRate.keys().next().value);
   return recent.length > 20;
@@ -51,6 +52,7 @@ const serializeAdminUser = user => ({
   username: user.username,
   display_name: user.display_name,
   is_super_admin: Boolean(user.is_super_admin),
+  can_write: Boolean(user.can_write),
   can_manage_memberships: Boolean(user.can_manage_memberships),
   is_active: Boolean(user.is_active),
   permissions: (user.permissions || []).map(permission => ({
@@ -65,9 +67,9 @@ const serializeAdminUser = user => ({
 async function authenticateAdmin(req, res) {
   const header = clean(req.headers.authorization, 4096);
   const supplied = header.startsWith('Bearer ') ? header.slice(7) : '';
-  const row = supplied ? (await pool.query(`SELECT u.id,u.username,u.display_name,u.is_super_admin,u.can_manage_memberships,u.is_active,s.id session_id
+  const row = supplied ? (await pool.query(`SELECT u.id,u.username,u.display_name,u.is_super_admin,u.can_write,u.can_manage_memberships,u.is_active,s.id session_id
     FROM admin_sessions s JOIN admin_users u ON u.id=s.user_id
-    WHERE s.token_hash=? AND s.expires_at>NOW(3) AND u.is_active=1`, [sha256(supplied)]))[0] : null;
+    WHERE s.verified=1 AND u.otp_step IS NOT NULL AND s.token_hash=? AND s.expires_at>NOW(3) AND u.is_active=1`, [sha256(supplied)]))[0] : null;
   if (!row) { res.setHeader('www-authenticate', 'Bearer realm="Sint Jut agenda"'); json(res, 401, { error: 'Je sessie is verlopen of ongeldig.' }); return null; }
   const permissions = await pool.query('SELECT resource_id,can_view,can_create,can_edit,can_delete FROM admin_user_resources WHERE user_id=?', [row.id]);
   await pool.query('UPDATE admin_sessions SET last_used_at=NOW(3) WHERE id=?', [row.session_id]);
@@ -82,26 +84,42 @@ function can(admin, resourceId, action) {
 
 async function adminStatus(res) {
   const [{ count }] = await pool.query('SELECT COUNT(*) count FROM admin_users');
-  json(res, 200, { configured: Number(count) > 0, bootstrap_available: Boolean(config.adminToken) });
+  json(res, 200, { configured: Number(count) > 0, bootstrap_available: config.adminToken.length>=32 });
 }
 
 async function bootstrapAdmin(req, res) {
+  if ((process.env.MFA_KEY||'').length<32) return json(res,503,{error:'Stel eerst MFA_KEY in bij Coolify.'});
   if (adminLimited(req)) return json(res, 429, { error: 'Te veel pogingen. Probeer het later opnieuw.' });
   const data = await body(req); const bootstrapToken = clean(data.bootstrap_token, 4096);
-  if (!config.adminToken || !bootstrapToken || !timingSafeEqual(Buffer.from(sha256(config.adminToken)), Buffer.from(sha256(bootstrapToken)))) return json(res, 403, { error: 'De installatiesleutel is ongeldig.' });
+  if (config.adminToken.length<32 || !bootstrapToken || !timingSafeEqual(Buffer.from(sha256(config.adminToken)), Buffer.from(sha256(bootstrapToken)))) return json(res, 403, { error: 'De installatiesleutel is ongeldig.' });
   const [{ count }] = await pool.query('SELECT COUNT(*) count FROM admin_users');
   if (Number(count) > 0) return json(res, 409, { error: 'Het eerste beheeraccount is al aangemaakt.' });
   return createAdminUserRecord(res, data, true);
 }
 
 async function loginAdmin(req, res) {
+  if ((process.env.MFA_KEY||'').length<32) return json(res,503,{error:'Stel eerst MFA_KEY in bij Coolify.'});
   if (adminLimited(req)) return json(res, 429, { error: 'Te veel pogingen. Probeer het later opnieuw.' });
-  const data = await body(req); const username = clean(data.username, 80).toLowerCase(); const password = clean(data.password, 200);
+  const data = await body(req); const username = clean(data.username, 255).toLowerCase(); const password = clean(data.password, 200);
   const user = (await pool.query('SELECT * FROM admin_users WHERE username=? AND is_active=1', [username]))[0];
   if (!user || !(await passwordMatches(password, user.password_salt, user.password_hash))) return json(res, 401, { error: 'Gebruikersnaam of wachtwoord is onjuist.' });
+  if (!validEmail(username)) return json(res,403,{error:'Laat je beheerder een e-mailadres instellen.'});
+  let secret=user.otp_secret;
+  if (!secret) {
+    const bytes=randomBytes(20);
+    secret=encryptMembershipValue(bytes.toString('hex'),process.env.MFA_KEY||'');
+    await pool.query('UPDATE admin_users SET otp_secret=? WHERE id=? AND otp_secret IS NULL',[secret,user.id]);
+    secret=(await pool.query('SELECT otp_secret FROM admin_users WHERE id=?',[user.id]))[0].otp_secret;
+  }
+  const bytes=Buffer.from(decryptMembershipValue(secret,process.env.MFA_KEY||''),'hex');
+  if (!data.code && user.otp_step===null) return json(res,200,{setup:setupKey(bytes)});
+  const step=verify(bytes,data.code);
+  if (!step) return json(res,401,{error:'Vul de huidige code uit je authenticator-app in.'});
+  const used=await pool.query('UPDATE admin_users SET otp_step=? WHERE id=? AND otp_secret=? AND is_active=1 AND password_hash=? AND (otp_step IS NULL OR otp_step<?)',[step,user.id,secret,user.password_hash,step]);
+  if(!used.affectedRows) return json(res,401,{error:'Wacht op de volgende code.'});
   const sessionToken = token(); const id = uuid(); const expires = new Date(Date.now() + 12 * 3600000);
   await pool.query('DELETE FROM admin_sessions WHERE expires_at<=NOW(3)');
-  await pool.query('INSERT INTO admin_sessions(id,user_id,token_hash,expires_at) VALUES (?,?,?,?)', [id,user.id,sha256(sessionToken),sqlDate(expires)]);
+  await pool.query('INSERT INTO admin_sessions(id,user_id,token_hash,expires_at,verified) VALUES (?,?,?,?,1)', [id,user.id,sha256(sessionToken),sqlDate(expires)]);
   json(res, 200, { token: sessionToken, user: serializeAdminUser(user), expires_at: expires.toISOString() });
 }
 
@@ -111,44 +129,44 @@ async function logoutAdmin(admin, res) {
 }
 
 async function createAdminUserRecord(res, data, forceSuper = false) {
-  const username = clean(data.username, 80).toLowerCase(); const displayName = clean(data.display_name, 160); const password = clean(data.password, 200);
-  if (!/^[a-z0-9._-]{3,80}$/.test(username) || !displayName || password.length < 12) return json(res, 422, { error: 'Gebruik een geldige gebruikersnaam en een wachtwoord van minimaal 12 tekens.' });
+  const username = clean(data.username, 255).toLowerCase(); const displayName = clean(data.display_name, 160); const password = clean(data.password, 200);
+  if ((!validEmail(username)||username.length>254) || !displayName || password.length < 12) return json(res, 422, { error: 'Gebruik een geldig e-mailadres en een wachtwoord van minimaal 12 tekens.' });
   const { salt, hash } = await passwordDigest(password); const id = uuid(); const isSuper = forceSuper || Boolean(data.is_super_admin);
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    await connection.query('INSERT INTO admin_users(id,username,display_name,password_hash,password_salt,is_super_admin,can_manage_memberships) VALUES (?,?,?,?,?,?,?)', [id,username,displayName,hash,salt,isSuper,Boolean(data.can_manage_memberships)]);
+    await connection.query('INSERT INTO admin_users(id,username,display_name,password_hash,password_salt,is_super_admin,can_write,can_manage_memberships,is_active) VALUES (?,?,?,?,?,?,?,?,?)', [id,username,displayName,hash,salt,isSuper,data.can_write===true,Boolean(data.can_manage_memberships),forceSuper||data.is_active!==false]);
     if (!isSuper) await saveAdminPermissions(connection,id,data.permissions);
     await connection.commit();
     const user = (await pool.query('SELECT * FROM admin_users WHERE id=?',[id]))[0]; user.permissions = isSuper ? [] : await pool.query('SELECT resource_id,can_view,can_create,can_edit,can_delete FROM admin_user_resources WHERE user_id=?',[id]);
     json(res, 201, { user: serializeAdminUser(user) });
-  } catch (error) { await connection.rollback(); if (error.code === 'ER_DUP_ENTRY') return json(res,409,{error:'Deze gebruikersnaam bestaat al.'}); throw error; } finally { connection.release(); }
+  } catch (error) { await connection.rollback(); if (error.code === 'ER_DUP_ENTRY') return json(res,409,{error:'Dit e-mailadres bestaat al.'}); throw error; } finally { connection.release(); }
 }
 
 async function saveAdminPermissions(connection, userId, permissions) {
   await connection.query('DELETE FROM admin_user_resources WHERE user_id=?',[userId]);
   if (!Array.isArray(permissions)) return;
   for (const permission of permissions) {
-    const resourceId=clean(permission.resource_id,36); if (!resourceId) continue;
+    const resourceId=clean(permission.resource_id,36); if (!resourceId || !(permission.can_view || permission.can_create || permission.can_edit || permission.can_delete)) continue;
     const exists=(await connection.query('SELECT id FROM resources WHERE id=? AND is_active=1',[resourceId]))[0]; if(!exists) continue;
     await connection.query('INSERT INTO admin_user_resources(user_id,resource_id,can_view,can_create,can_edit,can_delete) VALUES (?,?,?,?,?,?)',[userId,resourceId,Boolean(permission.can_view),Boolean(permission.can_create),Boolean(permission.can_edit),Boolean(permission.can_delete)]);
   }
 }
 
 async function listAdminUsers(res) {
-  const users=await pool.query('SELECT id,username,display_name,is_super_admin,can_manage_memberships,is_active,created_at FROM admin_users ORDER BY display_name');
+  const users=await pool.query('SELECT id,username,display_name,is_super_admin,can_write,can_manage_memberships,is_active,created_at FROM admin_users ORDER BY display_name');
   const permissions=await pool.query('SELECT user_id,resource_id,can_view,can_create,can_edit,can_delete FROM admin_user_resources');
   json(res,200,{users:users.map(user=>serializeAdminUser({...user,permissions:permissions.filter(permission=>permission.user_id===user.id)}))});
 }
 
 async function updateAdminUser(req,res,admin,id) {
   const data=await body(req); const current=(await pool.query('SELECT * FROM admin_users WHERE id=?',[id]))[0]; if(!current)return json(res,404,{error:'Gebruiker niet gevonden.'});
-  const username=clean(data.username,80).toLowerCase();const displayName=clean(data.display_name,160);const isSuper=Boolean(data.is_super_admin);const canManageMemberships=Boolean(data.can_manage_memberships);const isActive=data.is_active!==false;
-  if(!/^[a-z0-9._-]{3,80}$/.test(username)||!displayName)return json(res,422,{error:'Controleer gebruikersnaam en weergavenaam.'});
+  const username=clean(data.username, 255).toLowerCase();const displayName=clean(data.display_name,160);const isSuper=Boolean(data.is_super_admin);const canManageMemberships=Boolean(data.can_manage_memberships);const isActive=data.is_active!==false;
+  if((!validEmail(username)||username.length>254)||!displayName)return json(res,422,{error:'Controleer e-mailadres en weergavenaam.'});
   if(id===admin.id&&(!isSuper||!isActive))return json(res,409,{error:'Je kunt je eigen hoofdbeheerrechten of account niet uitschakelen.'});
   if(current.is_super_admin&&(!isSuper||!isActive)){const [{count}]=await pool.query('SELECT COUNT(*) count FROM admin_users WHERE is_super_admin=1 AND is_active=1 AND id<>?',[id]);if(Number(count)<1)return json(res,409,{error:'Er moet minimaal één actieve hoofdbeheerder blijven.'});}
   const connection=await pool.getConnection();
-  try{await connection.beginTransaction();let passwordSql='';const params=[username,displayName,isSuper,canManageMemberships,isActive];const password=clean(data.password,200);if(password){if(password.length<12){await connection.rollback();return json(res,422,{error:'Het wachtwoord moet minimaal 12 tekens hebben.'});}const {salt,hash}=await passwordDigest(password);passwordSql=',password_hash=?,password_salt=?';params.push(hash,salt);}params.push(id);await connection.query(`UPDATE admin_users SET username=?,display_name=?,is_super_admin=?,can_manage_memberships=?,is_active=?${passwordSql} WHERE id=?`,params);if(isSuper)await connection.query('DELETE FROM admin_user_resources WHERE user_id=?',[id]);else await saveAdminPermissions(connection,id,data.permissions);if(!isActive)await connection.query('DELETE FROM admin_sessions WHERE user_id=?',[id]);await connection.commit();const user=(await pool.query('SELECT * FROM admin_users WHERE id=?',[id]))[0];user.permissions=isSuper?[]:await pool.query('SELECT resource_id,can_view,can_create,can_edit,can_delete FROM admin_user_resources WHERE user_id=?',[id]);json(res,200,{user:serializeAdminUser(user)});}catch(error){await connection.rollback();if(error.code==='ER_DUP_ENTRY')return json(res,409,{error:'Deze gebruikersnaam bestaat al.'});throw error;}finally{connection.release();}
+  try{await connection.beginTransaction();let passwordSql='';const params=[username,displayName,isSuper,data.can_write===true,canManageMemberships,isActive];const password=clean(data.password,200);if(password){if(password.length<12){await connection.rollback();return json(res,422,{error:'Het wachtwoord moet minimaal 12 tekens hebben.'});}const {salt,hash}=await passwordDigest(password);passwordSql=',password_hash=?,password_salt=?';params.push(hash,salt);}params.push(id);await connection.query(`UPDATE admin_users SET username=?,display_name=?,is_super_admin=?,can_write=?,can_manage_memberships=?,is_active=?${passwordSql} WHERE id=?`,params);if(isSuper)await connection.query('DELETE FROM admin_user_resources WHERE user_id=?',[id]);else await saveAdminPermissions(connection,id,data.permissions);if(!isActive||password||username!==current.username)await connection.query('DELETE FROM admin_sessions WHERE user_id=?',[id]);await connection.commit();const user=(await pool.query('SELECT * FROM admin_users WHERE id=?',[id]))[0];user.permissions=isSuper?[]:await pool.query('SELECT resource_id,can_view,can_create,can_edit,can_delete FROM admin_user_resources WHERE user_id=?',[id]);json(res,200,{user:serializeAdminUser(user)});}catch(error){await connection.rollback();if(error.code==='ER_DUP_ENTRY')return json(res,409,{error:'Dit e-mailadres bestaat al.'});throw error;}finally{connection.release();}
 }
 
 function adminEventData(data) {
@@ -188,7 +206,7 @@ async function adminEvents(url, res, admin) {
 
 async function adminResources(admin, res) {
   const rows = await pool.query('SELECT id,slug,name,location,capacity,logo_url FROM resources WHERE is_active=1 ORDER BY name');
-  const visible = admin.is_super_admin ? rows : rows.filter(row => admin.permissions.some(permission => permission.resource_id === row.id && Object.values(permission).some(Boolean)));
+  const visible = admin.is_super_admin ? rows : rows.filter(row => admin.permissions.some(permission => permission.resource_id === row.id && (permission.can_view || permission.can_create || permission.can_edit || permission.can_delete)));
   json(res, 200, { resources: visible.map(row => ({
     ...row,
     permissions: {
@@ -319,11 +337,11 @@ const membershipAssociations = new Set(['IJsclub Eensgezindheid','Dorpsbelang','
 function validIban(value) {
   const iban=String(value||'').replace(/\s+/g,'').toUpperCase();if(!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(iban))return false;const rearranged=iban.slice(4)+iban.slice(0,4),digits=[...rearranged].map(char=>/[A-Z]/.test(char)?String(char.charCodeAt(0)-55):char).join('');let remainder=0;for(const digit of digits)remainder=(remainder*10+Number(digit))%97;return remainder===1;
 }
-function encryptMembershipValue(value) {
-  if(config.membershipEncryptionKey.length<32)throw new Error('membership_encryption_unconfigured');const key=Buffer.from(sha256(config.membershipEncryptionKey),'hex'),iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv),encrypted=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);return`${iv.toString('base64url')}.${cipher.getAuthTag().toString('base64url')}.${encrypted.toString('base64url')}`;
+function encryptMembershipValue(value,secretKey=config.membershipEncryptionKey) {
+  if(secretKey.length<32)throw new Error('membership_encryption_unconfigured');const key=Buffer.from(sha256(secretKey),'hex'),iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv),encrypted=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);return`${iv.toString('base64url')}.${cipher.getAuthTag().toString('base64url')}.${encrypted.toString('base64url')}`;
 }
-function decryptMembershipValue(value) {
-  if(config.membershipEncryptionKey.length<32)throw new Error('membership_encryption_unconfigured');const [iv,tag,encrypted]=String(value).split('.'),decipher=createDecipheriv('aes-256-gcm',Buffer.from(sha256(config.membershipEncryptionKey),'hex'),Buffer.from(iv,'base64url'));decipher.setAuthTag(Buffer.from(tag,'base64url'));return Buffer.concat([decipher.update(Buffer.from(encrypted,'base64url')),decipher.final()]).toString('utf8');
+function decryptMembershipValue(value,secretKey=config.membershipEncryptionKey) {
+  if(secretKey.length<32)throw new Error('membership_encryption_unconfigured');const [iv,tag,encrypted]=String(value).split('.'),decipher=createDecipheriv('aes-256-gcm',Buffer.from(sha256(secretKey),'hex'),Buffer.from(iv,'base64url'));decipher.setAuthTag(Buffer.from(tag,'base64url'));return Buffer.concat([decipher.update(Buffer.from(encrypted,'base64url')),decipher.final()]).toString('utf8');
 }
 function canManageMemberships(admin){return Boolean(admin.is_super_admin||admin.can_manage_memberships);}
 async function createMembershipRequest(req,res) {
@@ -468,6 +486,34 @@ async function graphWebhook(req, res, url) {
   json(res, 202, { accepted: true });
 }
 
+async function postsRoute(req,res,url,admin) {
+  const manages = Boolean(admin.is_super_admin);
+  const base = '/api/v1/admin/posts';
+  if (!manages && !admin.can_write) return json(res,403,{error:'Geen schrijfrechten.'});
+  if (url.pathname === base && req.method === 'GET') {
+    const posts = await pool.query(`SELECT p.id,p.title,p.content,p.status,u.display_name,p.author
+      FROM village_posts p JOIN admin_users u ON u.id=p.author
+      ${manages ? '' : 'WHERE p.author=?'} ORDER BY p.status,p.submitted DESC`,manages?[]:[admin.id]);
+    return json(res,200,{posts});
+  }
+  if (url.pathname === base && req.method === 'POST') {
+    const {title,content}=await body(req);
+    if (typeof title!=='string'||typeof content!=='string'||!title.trim()||!content.trim()||title.length>140||content.length>6000)
+      return json(res,422,{error:'Controleer de titel en tekst.'});
+    await pool.query('INSERT INTO village_posts(id,author,title,content) VALUES (?,?,?,?)',[uuid(),admin.id,title.trim(),content.trim()]);
+    return json(res,201,{ok:true});
+  }
+  const id=url.pathname.slice(base.length+1);
+  if (!manages || req.method!=='PUT'|| !/^[a-f0-9-]{36}$/.test(id)) return json(res,403,{error:'Alleen beheerders mogen beoordelen.'});
+  const {status}=await body(req);
+  if (!['published','rejected','withdrawn'].includes(status)) return json(res,422,{error:'Ongeldige keuze.'});
+  const previous=status==='withdrawn'?'published':'pending';
+  const change=await pool.query(`UPDATE village_posts SET status=?,reviewer=?,reviewed=UTC_TIMESTAMP()
+    WHERE id=? AND status=? AND (author<>? OR ?='withdrawn')`,[status,admin.id,id,previous,admin.id,status]);
+  if (!change.affectedRows) return json(res,409,{error:'Al beoordeeld of eigen bericht. Laat een andere beheerder beoordelen.'});
+  return json(res,200,{ok:true});
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -484,50 +530,55 @@ const server = http.createServer(async (req, res) => {
         admin: '/admin/'
       }
     });
-    if (req.method === 'GET' && url.pathname === '/api/v1/admin/status') return adminStatus(res);
-    if (req.method === 'POST' && url.pathname === '/api/v1/admin/bootstrap') return bootstrapAdmin(req, res);
-    if (req.method === 'POST' && url.pathname === '/api/v1/admin/login') return loginAdmin(req, res);
+    if (req.method === 'GET' && url.pathname === '/api/v1/admin/status') return await adminStatus(res);
+    if (req.method === 'POST' && url.pathname === '/api/v1/admin/bootstrap') return await bootstrapAdmin(req, res);
+    if (req.method === 'POST' && url.pathname === '/api/v1/admin/login') return await loginAdmin(req, res);
+    if (req.method === 'GET' && url.pathname === '/api/v1/posts') {
+      const posts = await pool.query("SELECT title,content,reviewed FROM village_posts WHERE status='published' ORDER BY reviewed DESC LIMIT 10");
+      return json(res,200,{posts:posts.map(p=>({...p,reviewed:isoDate(p.reviewed)}))});
+    }
     if (url.pathname.startsWith('/api/v1/admin/')) {
       const admin = await authenticateAdmin(req, res);
       if (!admin) return;
+      if (url.pathname.startsWith('/api/v1/admin/posts')) return await postsRoute(req,res,url,admin);
       if (req.method === 'GET' && url.pathname === '/api/v1/admin/session') return json(res, 200, { ok: true, user: serializeAdminUser(admin) });
-      if (req.method === 'POST' && url.pathname === '/api/v1/admin/logout') return logoutAdmin(admin, res);
-      if (req.method === 'GET' && url.pathname === '/api/v1/admin/resources') return adminResources(admin, res);
-      if (req.method === 'GET' && url.pathname === '/api/v1/admin/events') return adminEvents(url, res, admin);
-      if (req.method === 'POST' && url.pathname === '/api/v1/admin/events') return createAdminEvent(req, res, admin);
-      if (req.method === 'GET' && url.pathname === '/api/v1/admin/event-requests') return adminEventRequests(admin, res);
-      if (req.method === 'GET' && url.pathname === '/api/v1/admin/municipal-events') return municipalEvents(admin,res);
-      if (req.method === 'POST' && url.pathname === '/api/v1/admin/municipal-events/import') return importMunicipalEvent(req,res,admin);
-      if (req.method === 'GET' && url.pathname === '/api/v1/admin/memberships') return adminMemberships(admin,res);
+      if (req.method === 'POST' && url.pathname === '/api/v1/admin/logout') return await logoutAdmin(admin, res);
+      if (req.method === 'GET' && url.pathname === '/api/v1/admin/resources') return await adminResources(admin, res);
+      if (req.method === 'GET' && url.pathname === '/api/v1/admin/events') return await adminEvents(url, res, admin);
+      if (req.method === 'POST' && url.pathname === '/api/v1/admin/events') return await createAdminEvent(req, res, admin);
+      if (req.method === 'GET' && url.pathname === '/api/v1/admin/event-requests') return await adminEventRequests(admin, res);
+      if (req.method === 'GET' && url.pathname === '/api/v1/admin/municipal-events') return await municipalEvents(admin,res);
+      if (req.method === 'POST' && url.pathname === '/api/v1/admin/municipal-events/import') return await importMunicipalEvent(req,res,admin);
+      if (req.method === 'GET' && url.pathname === '/api/v1/admin/memberships') return await adminMemberships(admin,res);
       const membershipMatch = /^\/api\/v1\/admin\/memberships\/([0-9a-f-]{36})$/.exec(url.pathname);
-      if (membershipMatch && req.method === 'PUT') return updateMembershipStatus(req,res,admin,membershipMatch[1]);
+      if (membershipMatch && req.method === 'PUT') return await updateMembershipStatus(req,res,admin,membershipMatch[1]);
       const requestMatch = /^\/api\/v1\/admin\/event-requests\/([0-9a-f-]{36})\/(approve|reject)$/.exec(url.pathname);
-      if (requestMatch && req.method === 'POST') return reviewEventRequest(admin,res,requestMatch[1],requestMatch[2]==='approve');
+      if (requestMatch && req.method === 'POST') return await reviewEventRequest(admin,res,requestMatch[1],requestMatch[2]==='approve');
       const eventMatch = /^\/api\/v1\/admin\/events\/([0-9a-f-]{36})$/.exec(url.pathname);
-      if (eventMatch && req.method === 'PUT') return updateAdminEvent(req, res, admin, eventMatch[1]);
-      if (eventMatch && req.method === 'DELETE') return deleteAdminEvent(res, admin, eventMatch[1]);
+      if (eventMatch && req.method === 'PUT') return await updateAdminEvent(req, res, admin, eventMatch[1]);
+      if (eventMatch && req.method === 'DELETE') return await deleteAdminEvent(res, admin, eventMatch[1]);
       if (url.pathname.startsWith('/api/v1/admin/users')) {
         if (!admin.is_super_admin) return json(res, 403, { error: 'Alleen een hoofdbeheerder kan gebruikers beheren.' });
-        if (req.method === 'GET' && url.pathname === '/api/v1/admin/users') return listAdminUsers(res);
-        if (req.method === 'POST' && url.pathname === '/api/v1/admin/users') return createAdminUserRecord(res, await body(req));
+        if (req.method === 'GET' && url.pathname === '/api/v1/admin/users') return await listAdminUsers(res);
+        if (req.method === 'POST' && url.pathname === '/api/v1/admin/users') return await createAdminUserRecord(res, await body(req));
         const userMatch = /^\/api\/v1\/admin\/users\/([0-9a-f-]{36})$/.exec(url.pathname);
-        if (userMatch && req.method === 'PUT') return updateAdminUser(req, res, admin, userMatch[1]);
+        if (userMatch && req.method === 'PUT') return await updateAdminUser(req, res, admin, userMatch[1]);
       }
       return json(res, 404, { error: 'admin_route_not_found' });
     }
     if (req.method === 'GET' && url.pathname === '/api/v1/config') return json(res, 200, { turnstile: { enabled: Boolean(config.turnstile.secretKey), siteKey: config.turnstile.siteKey } });
-    if (req.method === 'GET' && url.pathname === '/api/v1/resources') return resources(res);
-    if (req.method === 'GET' && url.pathname === '/api/v1/agenda') return agenda(url, res);
-    if (req.method === 'GET' && url.pathname === '/api/v1/calendar.ics') return eventCalendar(res);
-    if (req.method === 'GET' && url.pathname === '/api/v1/availability') return availability(url, res);
-    if (req.method === 'POST' && url.pathname === '/api/v1/event-requests') return createEventRequest(req, res);
-    if (req.method === 'POST' && url.pathname === '/api/v1/memberships') return createMembershipRequest(req,res);
-    if (req.method === 'POST' && url.pathname === '/api/v1/reservations') return createReservation(req, res);
-    if (req.method === 'POST' && url.pathname === '/webhooks/telegram') return telegramWebhook(req, res);
-    if (req.method === 'POST' && url.pathname === '/webhooks/microsoft-graph') return graphWebhook(req, res, url);
+    if (req.method === 'GET' && url.pathname === '/api/v1/resources') return await resources(res);
+    if (req.method === 'GET' && url.pathname === '/api/v1/agenda') return await agenda(url, res);
+    if (req.method === 'GET' && url.pathname === '/api/v1/calendar.ics') return await eventCalendar(res);
+    if (req.method === 'GET' && url.pathname === '/api/v1/availability') return await availability(url, res);
+    if (req.method === 'POST' && url.pathname === '/api/v1/event-requests') return await createEventRequest(req, res);
+    if (req.method === 'POST' && url.pathname === '/api/v1/memberships') return await createMembershipRequest(req,res);
+    if (req.method === 'POST' && url.pathname === '/api/v1/reservations') return await createReservation(req, res);
+    if (req.method === 'POST' && url.pathname === '/webhooks/telegram') return await telegramWebhook(req, res);
+    if (req.method === 'POST' && url.pathname === '/webhooks/microsoft-graph') return await graphWebhook(req, res, url);
     json(res, 404, { error: 'not_found' });
   } catch (error) {
-    console.error(error);
+    console.error(error.code || error.name);
     const known = {
       payload_too_large: [413, 'De invoer is te groot.'],
       invalid_admin_event: [422, 'Controleer de titel, ruimte en begin- en eindtijd.'],
