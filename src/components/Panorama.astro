@@ -1,0 +1,23 @@
+<section class="panorama" aria-label="Sfeerbeelden van de dorpen">
+  <video muted playsinline loop preload="metadata" poster="/media/hero-sintjohannesga.webp" src="/media/dorpen.mp4"></video>
+  <div role="group" aria-label="Dorp kiezen">
+    {['Sintjohannesga','Rotsterhaule','Rohel'].map((name,i)=><button aria-pressed={i===0?'true':'false'}>{name}</button>)}
+    <button class="play" aria-label="Afspelen">▶</button>
+  </div>
+</section>
+<script>
+  const film=document.querySelector<HTMLVideoElement>('.panorama video')!;
+  const buttons=document.querySelectorAll<HTMLButtonElement>('.panorama [aria-pressed]');
+  const play=document.querySelector<HTMLButtonElement>('.panorama .play')!;
+  const motion=matchMedia('(prefers-reduced-motion: reduce)');
+  function sync(){
+    buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===Math.min(2,Math.floor(film.currentTime/8)))));
+    play.textContent=film.paused?'▶':'Ⅱ';
+    play.setAttribute('aria-label',film.paused?'Afspelen':'Pauzeren');
+  }
+  buttons.forEach((b,i)=>b.onclick=()=>{film.currentTime=i*8+.5;sync()});
+  play.onclick=()=>film.paused?film.play().catch(sync):film.pause();
+  for(const name of ['timeupdate','play','pause'])film.addEventListener(name,sync);
+  motion.onchange=()=>{if(motion.matches)film.pause()};
+  if(!motion.matches) film.play().catch(sync);
+</script>

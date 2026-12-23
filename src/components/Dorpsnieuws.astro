@@ -1,6 +1,7 @@
-<section id="dorpsnieuws" hidden>
+<section id="dorpsnieuws">
   <h2>Dorpsnieuws</h2>
-  <div></div>
+  <div><img src="/media/abe-sjipkop-mudrun.jpg" alt="Abe Sjipkop Mudrun"/><h3>Abe Sjipkop</h3><a class="text-link" href="/verenigingen/#abe-sjipkop">Maak kennis met de organisatoren</a></div>
+  <p><a class="text-link" href="#facebook">Meer nieuws op Facebook</a></p>
 </section>
 <style is:global>
   #dorpsnieuws{max-width:900px;margin:0 auto 48px;overflow-wrap:anywhere}
@@ -14,6 +15,7 @@
     const response=await fetch('/api/v1/posts',{cache:'no-store'});
     if(!response.ok)return;
     const {posts}=await response.json();
+    if(posts.length) news.querySelector('div')!.replaceChildren();
     for(const post of posts){
       const article=document.createElement('article');
       const date=document.createElement('time'),title=document.createElement('h3'),copy=document.createElement('p');
@@ -23,7 +25,7 @@
       article.append(date,title,copy);
       news.querySelector('div')!.append(article);
     }
-    news.hidden=!posts.length;
+
   }
-  loadNews().catch(()=>{news.hidden=true});
+  loadNews().catch(()=>{});
 </script>

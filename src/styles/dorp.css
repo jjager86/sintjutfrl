@@ -1,0 +1,67 @@
+body,body.admin-body{--ink:#083839;--green:#e7efbd;--orange:#ad471b;--cream:#f6f8f3;background:white;color:var(--ink)}
+body h1,body h2,.front-grid h2,.admin-body .admin-title h1{font-family:Georgia,serif;letter-spacing:-.03em}
+body h2{font-size:clamp(1.7rem,3vw,2.65rem)}
+.sr{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+body .mast,body main:not(.admin-main){max-width:1460px;margin:auto;padding:0 4vw}
+body .mast{display:flex;align-items:center;padding-block:22px;gap:3vw}
+.mast .site-logo{width:clamp(210px,23vw,320px)}
+.mast .site-logo img{height:auto;aspect-ratio:2.55}
+.mast nav{margin:0;padding:0;gap:clamp(16px,2.6vw,46px);font-size:clamp(1rem,1.3vw,1.2rem);font-weight:550;overflow:visible}
+.mast nav .join{padding:9px 16px;border:1px solid #72862b;border-radius:5px;color:#516600}
+.panorama{height:clamp(225px,19vw,318px);position:relative;overflow:hidden;border-radius:14px;margin:0}
+.panorama video{width:100%;height:100%;object-fit:cover}
+.panorama div{position:absolute;inset:auto 0 0;padding:46px 2% 12px;display:flex;gap:2%;background:linear-gradient(transparent,#051a1bbe)}
+.panorama button{background:none;color:white;border:0;border-bottom:2px solid transparent;min-height:44px;font-weight:600;font-size:clamp(.85rem,1.4vw,1.3rem);cursor:pointer}
+.panorama [aria-pressed=true]{border-color:#cfe569}
+.panorama .play{margin-left:auto;width:44px}
+.shortcuts,.front-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.shortcuts{margin:38px 0 56px}
+.shortcuts a{display:flex;align-items:center;justify-content:center;gap:1em;font-size:clamp(1rem,1.8vw,1.65rem);font-weight:650;min-height:48px}
+.shortcuts a+a{border-left:1px solid #b9c9c4}
+.shortcuts svg{width:2em}
+.shortcuts a:first-child svg,.front-grid .date{color:#617514}
+.shortcuts a:last-child svg{color:var(--orange)}
+.shortcuts a:hover,.front-grid a:hover{text-decoration:underline}
+.front-grid{gap:4vw;padding-inline:1.6%;margin-bottom:60px}
+.front-grid>section,.front-grid #dorpsnieuws{min-width:0;margin:0;width:100%;padding:0;background:white;overflow-wrap:anywhere}
+.front-grid h2{margin:0 0 24px;font-size:clamp(1.65rem,2.8vw,2.6rem)}
+.front-grid .section-head{display:block}
+.front-grid :is(.eyebrow,.live-agenda:after){display:none}
+.front-grid #agenda-range{margin:0 0 10px}
+.front-grid .agenda-controls{margin:0;float:right;gap:3px}
+.front-grid .agenda-controls button{width:34px;height:34px;font-size:16px}
+.front-grid .events{display:block;clear:both}
+.front-grid .live-agenda .event{padding:16px 0;gap:12px;min-height:0;border-radius:0;background:white;box-shadow:none;transform:none;border-top:1px solid var(--line)}
+.front-grid .event-mark{right:0;width:34px;height:34px;box-shadow:none}
+.front-grid .date b{font-size:1.5rem}
+.front-grid h3{font-size:1.23rem;margin:10px 0}
+.front-grid .event p{margin:0}
+.front-grid :is(#archive-picture,#dorpsnieuws) img{width:100%;aspect-ratio:2/1;object-fit:cover}
+.front-grid #dorpsnieuws>div{max-height:440px;overflow:auto}
+.front-grid .text-link,.agenda-calendar-link a{color:var(--ink);font-weight:600;text-decoration:underline;text-underline-offset:5px}
+body .intro.content-hero{min-height:260px;border-radius:14px;margin-bottom:50px}
+body .content-hero-copy h1{font:600 clamp(2rem,4vw,3.8rem)/1.1 Georgia,serif;letter-spacing:-.025em;overflow-wrap:anywhere}
+body :is(.community article,.feature-links>a,.topic-nav,.admin-user,.admin-toolbar,.admin-event,.membership-section,.month-calendar,.faq){box-shadow:none;border-radius:8px;border:1px solid var(--line);background:white}
+body .join-banner,.admin-summary article:nth-child(2){background:#eff4df;border-radius:8px}
+body .action,body .membership-submit,body .calendar-heading-actions button,body .rooms{border-radius:8px;background:var(--ink);color:white}
+body .eyebrow{letter-spacing:.1em;font-size:.875rem}
+@media(max-width:1000px){
+ body .mast{flex-direction:column;gap:12px}
+ .mast nav{justify-content:center;flex-wrap:wrap}
+ .front-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .front-grid #historie{grid-column:1/-1}
+}
+@media(max-width:700px){
+ body .mast{padding-block:14px}
+ .mast nav{font-size:.92rem;gap:0 16px}
+ .mast nav .join{padding:5px 9px}
+ .panorama div{gap:0;padding-inline:1%}
+ .panorama button{padding:0 4px;font-size:clamp(.75rem,3.4vw,.95rem)}
+ .panorama .play{width:32px}
+ .shortcuts{margin:22px 0 36px}
+ .shortcuts a{flex-direction:column;text-align:center;gap:8px;padding:3px;font-size:.9rem;justify-content:flex-start}
+ .front-grid{grid-template-columns:minmax(0,1fr);gap:38px}
+ body .intro.content-hero{min-height:0}
+ body .intro .content-hero-copy{padding:30px 18px}
+ body .admin-tabs{margin-inline:0}
+}

@@ -5,9 +5,10 @@ const periods = [
   { value: 'evening', label: 'Avond', start: '19:00', end: '23:00' }
 ];
 ---
+<div class="front-grid">
 <section id="agenda" class="agenda live-agenda">
   <div class="section-head">
-    <div><div class="eyebrow">ER IS ALTIJD IETS DICHTBIJ</div><h2>Op de dorpsagenda</h2></div>
+    <div><div class="eyebrow">ER IS ALTIJD IETS DICHTBIJ</div><h2>Dorpsagenda</h2></div>
     <div class="agenda-controls"><button id="agenda-previous" aria-label="Eerdere activiteiten">←</button><button id="agenda-next" aria-label="Latere activiteiten">→</button></div>
   </div>
   <p class="note" id="agenda-range">Activiteiten laden…</p>
@@ -16,6 +17,8 @@ const periods = [
   <p class="agenda-calendar-link"><a href="/evenementenkalender/">Bekijk de volledige evenementenkalender →</a></p>
 </section>
 
+<slot/>
+</div>
 <section id="ruimtes" class="rooms live-rooms">
   <div class="room-intro">
     <div class="eyebrow">PLEK VOOR JOUW PLANNEN</div>
@@ -129,7 +132,7 @@ const periods = [
       if (!response.ok) throw new Error();
       const { events } = await response.json(); container.replaceChildren();
       ($('#agenda-empty') as HTMLElement).hidden = events.length > 0;
-      for (const event of events) {
+      for (const event of events.slice(0,4)) {
         const start = new Date(event.starts_at); const end = new Date(event.ends_at);
         const article = document.createElement('article'); article.className = 'event';
         const mark = document.createElement('div'); mark.className = 'event-mark';
@@ -141,7 +144,7 @@ const periods = [
         const title = document.createElement('h3'); title.textContent = event.title;
         const meta = document.createElement('p');
         const time = new Intl.DateTimeFormat('nl-NL', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' });
-        meta.textContent = `${event.resource_location || event.resource_name} · ${time.format(start)} – ${time.format(end)}`;
+        meta.textContent = `${event.location || event.resource_location || event.resource_name} · ${time.format(start)} – ${time.format(end)}`;
         copy.append(tag, title, meta);
         if (event.public_description) { const details = document.createElement('details'); const summary = document.createElement('summary'); summary.textContent = 'Meer informatie'; const p = document.createElement('p'); p.textContent = event.public_description; details.append(summary, p); copy.append(details); }
         article.append(mark, date, copy); container.append(article);
