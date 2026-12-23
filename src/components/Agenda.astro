@@ -63,6 +63,7 @@ const periods = [
 </dialog>
 
 <script>
+  import { withExamples } from '../stagingAgenda';
   const $ = (selector: string) => document.querySelector(selector) as HTMLElement;
   const api = '';
   const roomDate = $('#room-date') as HTMLInputElement;
@@ -130,7 +131,7 @@ const periods = [
     try {
       const response = await fetch(`${api}/api/v1/agenda?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`);
       if (!response.ok) throw new Error();
-      const { events } = await response.json(); container.replaceChildren();
+      const events = withExamples((await response.json()).events, from, to); container.replaceChildren();
       ($('#agenda-empty') as HTMLElement).hidden = events.length > 0;
       for (const event of events.slice(0,4)) {
         const start = new Date(event.starts_at); const end = new Date(event.ends_at);
