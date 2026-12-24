@@ -5,7 +5,8 @@ body .front-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;padding-
 .front-grid #agenda,.front-grid .shortcuts{grid-column:1/-1}
 .front-grid .shortcuts{margin:0;padding:20px 0;border-block:1px solid var(--line)}
 .front-grid #agenda::before,.front-grid #agenda::after{display:none}
-.front-grid #agenda h2{font-size:clamp(2rem,4vw,3rem);margin-bottom:12px}
+.front-grid #agenda h2{display:flex;align-items:center;gap:.32em;font-size:clamp(2rem,4vw,3rem);margin-bottom:12px}
+#agenda h2 svg{width:1em;height:1em;flex:none;color:#617514}
 #agenda .agenda-controls button{width:44px;height:44px}
 #agenda .events{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:0 32px}
 #agenda .agenda-calendar-link{display:flex;flex-wrap:wrap;gap:6px 24px;margin:16px 0 0}
