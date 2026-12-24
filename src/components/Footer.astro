@@ -1,0 +1,42 @@
+---
+import Logo from './Logo.astro';
+---
+<footer class="village-footer">
+  <div class="identity">
+    <Logo />
+    <p>Sint Jut · één dorpsgemeenschap</p>
+  </div>
+  <nav aria-label="Voetnavigatie">
+    <a href="/evenementenkalender/">Dorpsagenda</a>
+    <a href="/#ruimtes">Ruimte inplannen</a>
+    <a href="/#dorpsgids">Dorpsgids</a>
+    <a href="/lid-worden/">Word lid</a>
+  </nav>
+</footer>
+<style>
+  footer.village-footer {
+    display:block;
+    padding:0;
+    background:white;
+    border-top:1px solid #d5dfd9;
+    margin-top:42px;
+  }
+  .identity, nav {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    padding:24px max(calc((100% - 1208px)/2), 24px);
+  }
+  .identity :global(.site-logo) {width:clamp(215px,24vw,285px)}
+  .identity :global(.site-logo img) {height:auto;aspect-ratio:2.55}
+  .identity p {margin:0;color:var(--ink);font:1.25rem Georgia,serif}
+  nav {background:var(--ink);padding-block:10px;margin:0;gap:0;overflow:visible}
+  nav a:not(.nav-button)::after {content:none}
+  nav a {white-space:normal;display:flex;align-items:center;justify-content:center;min-height:46px;color:white;font-weight:600}
+  nav a:hover, nav a:focus-visible {text-decoration:underline;text-underline-offset:5px}
+  @media(max-width:720px){
+    .identity {flex-direction:column;gap:12px;padding:24px 12px;text-align:center}
+    .identity p {font-size:1.06rem}
+    nav {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding-inline:6px;font-size:.9rem;text-align:center}
+  }
+</style>
